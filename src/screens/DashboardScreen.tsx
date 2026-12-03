@@ -802,10 +802,6 @@ export default function DashboardScreen() {
             }))}
           />
 
-          {/* Blog + AI Life Coach as standalone, one-tap cards - kept
-              outside the 4 category cards above rather than requiring a
-              category drill-down first (or, for Blog, the small in-page
-              link this replaces on Growth's landing screen). */}
           <View style={{ width: '100%', marginTop: 20 }}>
             <Text style={[styles.sectionTitle, { color: colors.textSecondary, textAlign: isRTL ? 'right' : 'left', width: '100%' }]}>
               {language === 'ar' ? 'وصول سريع' : 'QUICK ACCESS'}
@@ -829,6 +825,13 @@ export default function DashboardScreen() {
                     onPress: () => router.push(aiCoachItem.path as any),
                   }]
                 : []),
+              {
+                key: 'wealth',
+                icon: '💹',
+                title: language === 'ar' ? 'أمانة ويلث' : 'AmanahWealth',
+                description: language === 'ar' ? 'استثمار ذكي متوافق شرعًا' : 'Smart halal investing',
+                onPress: () => router.push('/(tabs)/wealth'),
+              },
             ]}
           />
         </>

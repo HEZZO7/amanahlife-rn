@@ -64,6 +64,7 @@ export default function MoreInfo() {
         { label: isAr ? 'سياسة الخصوصية' : 'Privacy Policy', onPress: () => router.push('/(tabs)/privacy' as any) },
         { label: isAr ? 'شروط الخدمة' : 'Terms of Service', onPress: () => openWeb('/terms') },
         { label: isAr ? 'سياسة الاسترداد' : 'Refund Policy', onPress: () => router.push('/(tabs)/refund' as any) },
+        { label: isAr ? 'إفصاح الأفيليت' : 'Affiliate Disclosure', onPress: () => openWeb(isAr ? '/affiliate-disclosure/ar' : '/affiliate-disclosure') },
         { label: isAr ? 'اتصل بنا' : 'Contact Us', onPress: () => openWeb('/contact') },
       ],
     },
