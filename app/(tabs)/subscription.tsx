@@ -17,6 +17,7 @@ import { useAuth } from '../../src/contexts/AuthContext';
 import { PageHeader, Card } from '../../src/components/ui';
 import { supabase } from '../../src/lib/supabase';
 import { functionUrl } from '../../src/lib/config';
+import { getReviewAnnualSavings, getReviewSubscriptionPrice, REVIEW_PRICING_ENABLED } from '../../src/lib/reviewPricing';
 import { toast } from '../../src/lib/toast';
 import { FONT_UI, FONT_UI_MEDIUM, FONT_UI_BOLD, FONT_UI_BLACK } from '../../src/theme/fonts';
 
@@ -118,6 +119,7 @@ export default function SubscriptionScreen() {
   useEffect(() => { setBilling(billingCycle); }, [billingCycle]);
 
   useEffect(() => {
+    if (REVIEW_PRICING_ENABLED) return;
     fetch('https://open.er-api.com/v6/latest/USD')
       .then(r => r.json())
       .then(d => { if (d.result === 'success') setRates(d.rates); })
@@ -134,6 +136,7 @@ export default function SubscriptionScreen() {
   };
 
   const handleUpgrade = async (planId: 'balanced' | 'family') => {
+    if (REVIEW_PRICING_ENABLED) return;
     if (!user) { toast.error(tr('Please sign in first', 'يرجى تسجيل الدخول أولاً')); return; }
     setCheckoutLoading(planId);
     try {
@@ -322,33 +325,44 @@ export default function SubscriptionScreen() {
                 onPress={() => setBilling(b)}
               >
                 <Text style={[styles.billingText, { color: billing === b ? '#04211C' : colors.textSecondary }]}>
-                  {b === 'monthly' ? tr('Monthly', 'شهري') : tr('Yearly (-20%)', 'سنوي (-20%)')}
+                  {b === 'monthly' ? tr('Monthly', 'شهري') : (REVIEW_PRICING_ENABLED ? tr('Yearly', 'سنوي') : tr('Yearly (-20%)', 'سنوي (-20%)'))}
                 </Text>
               </TouchableOpacity>
             ))}
           </View>
 
           {/* Currency selector */}
-          <View style={[styles.currencyRow, { flexDirection: isRTL ? 'row-reverse' : 'row', marginBottom: 14 }]}>
-            <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>{tr('Currency:', 'العملة:')}</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 8 }}>
-              {CURRENCIES.map(c => (
-                <TouchableOpacity
-                  key={c}
-                  style={[styles.currencyChip, { backgroundColor: currency === c ? colors.teal : colors.surface, borderColor: currency === c ? colors.teal : colors.border }]}
-                  onPress={() => setCurrency(c)}
-                >
-                  <Text style={{ color: currency === c ? '#04211C' : colors.textSecondary, fontSize: 11, fontFamily: FONT_UI_BOLD }}>{c}</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          </View>
+          {REVIEW_PRICING_ENABLED ? (
+            <Text style={[styles.planPer, { color: colors.textSecondary, marginBottom: 14 }]}>
+              {tr('Preview prices in USD. Purchasing is unavailable in this build.', 'أسعار للمراجعة بالدولار الأمريكي. الشراء غير متاح في هذه النسخة.')}
+            </Text>
+          ) : (
+            <View style={[styles.currencyRow, { flexDirection: isRTL ? 'row-reverse' : 'row', marginBottom: 14 }]}>
+              <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>{tr('Currency:', 'العملة:')}</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 8 }}>
+                {CURRENCIES.map(c => (
+                  <TouchableOpacity
+                    key={c}
+                    style={[styles.currencyChip, { backgroundColor: currency === c ? colors.teal : colors.surface, borderColor: currency === c ? colors.teal : colors.border }]}
+                    onPress={() => setCurrency(c)}
+                  >
+                    <Text style={{ color: currency === c ? '#04211C' : colors.textSecondary, fontSize: 11, fontFamily: FONT_UI_BOLD }}>{c}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+          )}
 
           {/* Plan cards */}
           <View style={{ gap: 12 }}>
             {PLANS.map((plan) => {
               const isCurrent = currentTier === plan.id;
-              const price = billing === 'yearly' ? plan.yearlyPrice : plan.monthlyPrice;
+              const price = REVIEW_PRICING_ENABLED
+                ? getReviewSubscriptionPrice(plan.id, billing)
+                : billing === 'yearly' ? plan.yearlyPrice : plan.monthlyPrice;
+              const annualSavings = REVIEW_PRICING_ENABLED && billing === 'yearly'
+                ? getReviewAnnualSavings(plan.id)
+                : 0;
               const isLoading = checkoutLoading === plan.id;
               return (
                 <View
@@ -368,7 +382,12 @@ export default function SubscriptionScreen() {
                     </View>
                     <View style={{ alignItems: isRTL ? 'flex-start' : 'flex-end' }}>
                       <Text style={[styles.planPrice, { color: colors.gold }]}>{fmtPrice(price)}</Text>
-                      {price > 0 && <Text style={[styles.planPer, { color: colors.textSecondary }]}>{tr('/mo', '/شهر')}</Text>}
+                      {price > 0 && <Text style={[styles.planPer, { color: colors.textSecondary }]}>{REVIEW_PRICING_ENABLED && billing === 'yearly' ? tr('/yr', '/سنة') : tr('/mo', '/شهر')}</Text>}
+                      {annualSavings > 0 && (
+                        <Text style={[styles.planPer, { color: colors.textSecondary }]}>
+                          {tr(`Save ${annualSavings}%`, `وفّر ${annualSavings}%`)}
+                        </Text>
+                      )}
                     </View>
                   </View>
 
@@ -395,10 +414,10 @@ export default function SubscriptionScreen() {
                     <TouchableOpacity
                       style={[styles.upgradeBtn, { backgroundColor: colors.gold }]}
                       onPress={() => handleUpgrade(plan.id as 'balanced' | 'family')}
-                      disabled={!!isLoading} activeOpacity={0.85}
+                      disabled={isLoading || REVIEW_PRICING_ENABLED} activeOpacity={0.85}
                     >
                       {isLoading ? <ActivityIndicator color="#1A1200" size="small" /> : (
-                        <Text style={[styles.upgradeBtnText, { color: '#1A1200' }]}>{tr('Upgrade', 'ترقية')}</Text>
+                        <Text style={[styles.upgradeBtnText, { color: '#1A1200' }]}>{REVIEW_PRICING_ENABLED ? tr('Purchasing unavailable', 'الشراء غير متاح') : tr('Upgrade', 'ترقية')}</Text>
                       )}
                     </TouchableOpacity>
                   )}
