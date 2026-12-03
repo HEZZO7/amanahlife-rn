@@ -17,6 +17,7 @@ import { useAuth } from '../../src/contexts/AuthContext';
 import { PageHeader, Card } from '../../src/components/ui';
 import { supabase } from '../../src/lib/supabase';
 import { functionUrl } from '../../src/lib/config';
+import { getAnnualSavings, getSubscriptionPrice, SUBSCRIPTION_CHECKOUT_READY } from '../../src/lib/subscriptionPricing';
 import { toast } from '../../src/lib/toast';
 import { FONT_UI, FONT_UI_MEDIUM, FONT_UI_BOLD, FONT_UI_BLACK } from '../../src/theme/fonts';
 
@@ -73,30 +74,25 @@ const PLANS = [
   {
     id: 'free' as const,
     nameAr: 'مجاني', nameEn: 'Free',
-    monthlyPrice: 0, yearlyPrice: 0, icon: '🌱',
+    icon: '🌱',
     featuresAr: ['مواقيت الصلاة ومحدد القبلة', 'تتبع مالي أساسي', 'عداد الذكر والأدعية', 'قارئ القرآن مع الإشارات المرجعية', '3 أهداف نشطة', 'تتابعات عادات أساسية', 'التقويم الإسلامي'],
     featuresEn: ['Prayer times & Qibla finder', 'Basic financial tracking', 'Dhikr counter & daily duas', 'Quran reader with bookmarks', '3 active goals', 'Basic habit streaks', 'Islamic calendar'],
   },
   {
     id: 'balanced' as const,
     nameAr: 'الحياة المتوازنة', nameEn: 'Balanced Life',
-    monthlyPrice: 6.99, yearlyPrice: 4.99, icon: '⭐',
+    icon: '⭐',
     featuresAr: ['كل ما في الخطة المجانية', 'المدرب الذكي (بلا حدود)', 'ماسح الإيصالات', 'تحديات الادخار الذكية', 'نقاط الحياة الأسبوعية', 'أهداف بلا حدود', 'تحليلات متقدمة', 'دعم متعدد العملات', 'دعم ذو أولوية'],
     featuresEn: ['Everything in Free', 'AI Life Coach (unlimited)', 'Receipt scanner', 'Smart savings challenges', 'Weekly life score', 'Unlimited goals', 'Advanced analytics', 'Multi-currency support', 'Priority support'],
   },
   {
     id: 'family' as const,
     nameAr: 'أمانة العائلة', nameEn: 'Family Plan',
-    monthlyPrice: 12.99, yearlyPrice: 9.99, icon: '👑',
+    icon: '👑',
     featuresAr: ['كل ما في خطة الحياة المتوازنة', 'حتى 6 أفراد من العائلة', 'لوحة عائلية مشتركة', 'مخطط ميزانية العائلة', 'نقاط المساءلة', 'أهداف وتحديات مشتركة', 'تتابعات صلاة العائلة', 'دعم عائلي مخصص'],
     featuresEn: ['Everything in Balanced', 'Up to 6 family members', 'Shared family dashboard', 'Family budget planner', 'Accountability scores', 'Shared goals & challenges', 'Family prayer streaks', 'Dedicated family support'],
   },
 ];
-
-const FALLBACK_RATES: Record<string, number> = {
-  USD: 1, SAR: 3.75, AED: 3.67, KWD: 0.31, QAR: 3.64, EGP: 49.5,
-  EUR: 0.92, GBP: 0.79, TRY: 38.5, MYR: 4.45, PKR: 278, INR: 83.5,
-};
 
 export default function SubscriptionScreen() {
   const { language, isRTL } = useLanguage();
@@ -110,30 +106,13 @@ export default function SubscriptionScreen() {
   const [checkoutLoading, setCheckoutLoading] = useState<string | null>(null);
   const [portalLoading, setPortalLoading] = useState(false);
   const [trialLoading, setTrialLoading] = useState(false);
-  const [rates, setRates] = useState<Record<string, number>>(FALLBACK_RATES);
-  const [currency, setCurrency] = useState('USD');
   const isFreeTier = currentTier === 'free' && !isTrialActive;
   const currentPlan = PLANS.find(p => p.id === currentTier);
 
   useEffect(() => { setBilling(billingCycle); }, [billingCycle]);
 
-  useEffect(() => {
-    fetch('https://open.er-api.com/v6/latest/USD')
-      .then(r => r.json())
-      .then(d => { if (d.result === 'success') setRates(d.rates); })
-      .catch(() => {});
-  }, []);
-
-  const fmtPrice = (usd: number) => {
-    if (usd === 0) return isAr ? 'مجاني' : 'Free';
-    const rate = rates[currency] || 1;
-    const converted = (usd * rate).toFixed(2);
-    const symbols: Record<string, string> = { USD: '$', SAR: '﷼', AED: 'د.إ', EUR: '€', GBP: '£', KWD: 'د.ك', QAR: 'ر.ق', EGP: 'ج.م', TRY: '₺', MYR: 'RM', PKR: '₨', INR: '₹' };
-    const sym = symbols[currency] || currency;
-    return isAr ? `${converted} ${sym}` : `${sym}${converted}`;
-  };
-
   const handleUpgrade = async (planId: 'balanced' | 'family') => {
+    if (!SUBSCRIPTION_CHECKOUT_READY) return;
     if (!user) { toast.error(tr('Please sign in first', 'يرجى تسجيل الدخول أولاً')); return; }
     setCheckoutLoading(planId);
     try {
@@ -212,8 +191,6 @@ export default function SubscriptionScreen() {
       setTrialLoading(false);
     }
   };
-
-  const CURRENCIES = ['USD', 'SAR', 'AED', 'KWD', 'QAR', 'EGP', 'EUR', 'GBP', 'TRY', 'MYR', 'PKR', 'INR'];
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
@@ -322,33 +299,26 @@ export default function SubscriptionScreen() {
                 onPress={() => setBilling(b)}
               >
                 <Text style={[styles.billingText, { color: billing === b ? '#04211C' : colors.textSecondary }]}>
-                  {b === 'monthly' ? tr('Monthly', 'شهري') : tr('Yearly (-20%)', 'سنوي (-20%)')}
+                  {b === 'monthly' ? tr('Monthly', 'شهري') : tr('Yearly', 'سنوي')}
                 </Text>
               </TouchableOpacity>
             ))}
           </View>
 
-          {/* Currency selector */}
-          <View style={[styles.currencyRow, { flexDirection: isRTL ? 'row-reverse' : 'row', marginBottom: 14 }]}>
-            <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>{tr('Currency:', 'العملة:')}</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 8 }}>
-              {CURRENCIES.map(c => (
-                <TouchableOpacity
-                  key={c}
-                  style={[styles.currencyChip, { backgroundColor: currency === c ? colors.teal : colors.surface, borderColor: currency === c ? colors.teal : colors.border }]}
-                  onPress={() => setCurrency(c)}
-                >
-                  <Text style={{ color: currency === c ? '#04211C' : colors.textSecondary, fontSize: 11, fontFamily: FONT_UI_BOLD }}>{c}</Text>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          </View>
+          {!SUBSCRIPTION_CHECKOUT_READY && (
+            <Text style={[styles.planPer, { color: colors.textSecondary, marginBottom: 14 }]}>
+              {tr('New subscriptions are temporarily unavailable.', 'الاشتراكات الجديدة غير متاحة مؤقتًا.')}
+            </Text>
+          )}
 
           {/* Plan cards */}
           <View style={{ gap: 12 }}>
             {PLANS.map((plan) => {
               const isCurrent = currentTier === plan.id;
-              const price = billing === 'yearly' ? plan.yearlyPrice : plan.monthlyPrice;
+              const price = getSubscriptionPrice(plan.id, billing);
+              const annualSavings = billing === 'yearly'
+                ? getAnnualSavings(plan.id)
+                : 0;
               const isLoading = checkoutLoading === plan.id;
               return (
                 <View
@@ -367,8 +337,13 @@ export default function SubscriptionScreen() {
                       </Text>
                     </View>
                     <View style={{ alignItems: isRTL ? 'flex-start' : 'flex-end' }}>
-                      <Text style={[styles.planPrice, { color: colors.gold }]}>{fmtPrice(price)}</Text>
-                      {price > 0 && <Text style={[styles.planPer, { color: colors.textSecondary }]}>{tr('/mo', '/شهر')}</Text>}
+                      <Text style={[styles.planPrice, { color: colors.gold }]}>{price === 0 ? tr('Free', 'مجاني') : `$${price.toFixed(2)}`}</Text>
+                      {price > 0 && <Text style={[styles.planPer, { color: colors.textSecondary }]}>{billing === 'yearly' ? tr('/yr', '/سنة') : tr('/mo', '/شهر')}</Text>}
+                      {annualSavings > 0 && (
+                        <Text style={[styles.planPer, { color: colors.textSecondary }]}>
+                          {tr(`Save ${annualSavings}%`, `وفّر ${annualSavings}%`)}
+                        </Text>
+                      )}
                     </View>
                   </View>
 
@@ -395,10 +370,10 @@ export default function SubscriptionScreen() {
                     <TouchableOpacity
                       style={[styles.upgradeBtn, { backgroundColor: colors.gold }]}
                       onPress={() => handleUpgrade(plan.id as 'balanced' | 'family')}
-                      disabled={!!isLoading} activeOpacity={0.85}
+                      disabled={isLoading || !SUBSCRIPTION_CHECKOUT_READY} activeOpacity={0.85}
                     >
                       {isLoading ? <ActivityIndicator color="#1A1200" size="small" /> : (
-                        <Text style={[styles.upgradeBtnText, { color: '#1A1200' }]}>{tr('Upgrade', 'ترقية')}</Text>
+                        <Text style={[styles.upgradeBtnText, { color: '#1A1200' }]}>{!SUBSCRIPTION_CHECKOUT_READY ? tr('Purchasing unavailable', 'الشراء غير متاح') : tr('Upgrade', 'ترقية')}</Text>
                       )}
                     </TouchableOpacity>
                   )}
@@ -438,8 +413,6 @@ const styles = StyleSheet.create({
   billingPill: { flexDirection: 'row', borderRadius: 24, borderWidth: 1, padding: 3 },
   billingBtn: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 20 },
   billingText: { fontSize: 13, fontFamily: FONT_UI_BOLD },
-  currencyRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  currencyChip: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 16, borderWidth: 1 },
   planCard: { borderRadius: 16, borderWidth: 1, padding: 14 },
   planHeader: { justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
   planLeft: { alignItems: 'center', gap: 8 },

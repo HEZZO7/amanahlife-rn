@@ -11,7 +11,7 @@
     },
     "production": {
       "ios": { "resourceClass": "m1-medium" },
-      "android": { "buildType": "app-bundle" }
+      "android": { "buildType": "app-bundle", "image": "sdk-54" }
     }
   },
   "submit": {
