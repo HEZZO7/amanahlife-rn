@@ -4,6 +4,8 @@ import { Stack } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { getReminderSettings, schedulePrayerNotifications } from '../src/lib/prayerNotifications';
 import { getLocalPreferences, refreshAllCategoryReminders } from '../src/lib/notificationPreferences';
+import { getUserItem } from '../src/lib/userStorage';
+import { configureAmanahReminders, cancelAmanahReminders, DEFAULT_REMINDER_PREFS } from '../src/lib/optInReminders';
 import { useLanguage } from '../src/contexts/LanguageContext';
 import { useAuth } from '../src/contexts/AuthContext';
 
@@ -48,6 +50,20 @@ function AppShell() {
     getLocalPreferences(userId).then((prefs) => {
       refreshAllCategoryReminders(userId, prefs, language === 'ar');
     });
+    // Restore only the current signed-in user's explicit opt-in. Never carry
+    // a prior account's scheduled adhkar reminders into a new session.
+    let cancelled = false;
+    (async () => {
+      await cancelAmanahReminders();
+      if (!userId || cancelled) return;
+      const raw = await getUserItem('amanah-adhkar-reminders-v1', userId);
+      if (!raw || cancelled) return;
+      try {
+        const prefs = {...DEFAULT_REMINDER_PREFS, ...JSON.parse(raw)};
+        if (prefs.enabled && !cancelled) await configureAmanahReminders(prefs, language === 'ar' ? 'ar' : 'en');
+      } catch { /* Corrupt preferences must never schedule notifications. */ }
+    })();
+    return () => { cancelled = true; };
   }, [language, userId]);
 
   return (
@@ -55,6 +71,7 @@ function AppShell() {
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="(auth)" />
+        <Stack.Screen name="adhkar" />
       </Stack>
       <Toaster />
     </View>
