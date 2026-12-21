@@ -34,6 +34,7 @@ import {
   getLocalPreferences, syncPreferencesFromServer, updatePreference,
 } from '../../src/lib/notificationPreferences';
 import { PageHeader, Card } from '../../src/components/ui';
+import { configureAmanahReminders, DEFAULT_REMINDER_PREFS, type ReminderPrefs } from '../../src/lib/optInReminders';
 import { toast } from '../../src/lib/toast';
 import { FONT_UI, FONT_UI_MEDIUM, FONT_UI_BOLD } from '../../src/theme/fonts';
 
@@ -86,6 +87,7 @@ export default function Settings() {
   const [signOutLoading, setSignOutLoading] = useState(false);
   const [reminders, setReminders] = useState<PrayerReminderSettings>(DEFAULT_REMINDER_SETTINGS);
   const [notifPrefs, setNotifPrefs] = useState<NotificationPreferences>(DEFAULT_NOTIFICATION_PREFERENCES);
+  const [adhkarReminderPrefs, setAdhkarReminderPrefs] = useState<ReminderPrefs>(DEFAULT_REMINDER_PREFS);
   const userId = user?.id ?? null;
 
   useEffect(() => {
@@ -93,6 +95,7 @@ export default function Settings() {
       getUserItem('amanah-settings', userId).then((s) => { if (s) { try { setSettings({ ...DEFAULT_SETTINGS, ...JSON.parse(s) }); } catch {} } setReady(true); });
     });
     getReminderSettings().then(setReminders);
+    getUserItem('amanah-adhkar-reminders-v1', userId).then(raw => { if (raw) { try { setAdhkarReminderPrefs({...DEFAULT_REMINDER_PREFS, ...JSON.parse(raw)}); } catch {} } });
     // Instant local cache first, then reconcile with the server's copy so
     // preferences stay consistent across devices for the same account.
     getLocalPreferences(userId).then(setNotifPrefs);
@@ -102,6 +105,17 @@ export default function Settings() {
   }, [userId]);
   useEffect(() => { if (ready) setUserItem('amanah-settings', userId, JSON.stringify(settings)); }, [settings, ready, userId]);
 
+  const updateAdhkarReminders = async (next: ReminderPrefs) => {
+    setAdhkarReminderPrefs(next);
+    await setUserItem('amanah-adhkar-reminders-v1', userId, JSON.stringify(next));
+    const result = await configureAmanahReminders(next, isAr ? 'ar' : 'en');
+    if (next.enabled && result.permission !== 'granted') {
+      setAdhkarReminderPrefs({...next, enabled: false});
+      await setUserItem('amanah-adhkar-reminders-v1', userId, JSON.stringify({...next, enabled: false}));
+      Alert.alert(isAr ? 'الإشعارات غير مفعلة' : 'Notifications not enabled',
+        isAr ? 'اسمح بالإشعارات من إعدادات الجهاز.' : 'Allow notifications in device settings.');
+    }
+  };
   const updateReminders = async (next: PrayerReminderSettings) => {
     setReminders(next);
     await saveReminderSettings(next);
@@ -433,6 +447,30 @@ export default function Settings() {
           <ToggleRow icon="📱" label={isAr ? 'النشاط العام' : 'General Activity'} value={notifPrefs.general_activity} onChange={() => toggleNotifPref('general_activity')} colors={colors} isAr={isAr} />
         </Card>
 
+        <Card style={{ marginBottom: 14, gap: 12 }}>
+          <Text style={[styles.sectionLabel, { color: colors.textSecondary, ...rtlText }]}>
+            {isAr ? '📿 أذكار الصباح والمساء' : '📿 Morning & Evening Adhkar'}
+          </Text>
+          <TouchableOpacity onPress={() => router.push('/adhkar' as never)}
+            accessibilityRole="button" style={[styles.manageBtn, { backgroundColor: '#0E756C' }]}>
+            <Text style={{ color: '#fff' }}>{isAr ? 'فتح قارئ الأذكار' : 'Open Adhkar Reader'}</Text>
+          </TouchableOpacity>
+          <ToggleRow icon="🔔" label={isAr ? 'تفعيل تذكيرات الأذكار' : 'Enable Adhkar Reminders'}
+            value={adhkarReminderPrefs.enabled}
+            onChange={() => updateAdhkarReminders({...adhkarReminderPrefs, enabled: !adhkarReminderPrefs.enabled})}
+            colors={colors} isAr={isAr} />
+          <ToggleRow icon="🌅" label={isAr ? 'الصباح — 7:00' : 'Morning — 7:00'}
+            value={adhkarReminderPrefs.adhkarMorning}
+            onChange={() => updateAdhkarReminders({...adhkarReminderPrefs, adhkarMorning: !adhkarReminderPrefs.adhkarMorning})}
+            colors={colors} isAr={isAr} />
+          <ToggleRow icon="🌙" label={isAr ? 'المساء — 18:00' : 'Evening — 18:00'}
+            value={adhkarReminderPrefs.adhkarEvening}
+            onChange={() => updateAdhkarReminders({...adhkarReminderPrefs, adhkarEvening: !adhkarReminderPrefs.adhkarEvening})}
+            colors={colors} isAr={isAr} />
+          <Text style={{ color: colors.textSecondary, fontSize: 11 }}>
+            {isAr ? 'التذكيرات محلية على جهازك، وتحتاج موافقتك. تذكيرات الإنجاز لا تُرسل دون إنجاز فعلي.' : 'Local device reminders require consent. Achievement messages require real events.'}
+          </Text>
+        </Card>
         {/* Prayer Reminders */}
         <Card style={{ marginBottom: 14 }}>
           <Text style={[styles.sectionLabel, { color: colors.textSecondary, ...rtlText }]}>{isAr ? '🕌 تذكيرات الصلاة' : '🕌 Prayer Reminders'}</Text>
